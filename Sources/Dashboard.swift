@@ -4,7 +4,7 @@ import AppKit
 // MARK: - Navigation
 
 enum AppSection: String, Hashable, CaseIterable {
-    case home, smart, suggestions, explorer, bigFiles, uninstall, unused, ram, about
+    case home, smart, suggestions, explorer, bigFiles, claude, uninstall, unused, ram, about
 
     var title: String {
         switch self {
@@ -13,6 +13,7 @@ enum AppSection: String, Hashable, CaseIterable {
         case .suggestions: return L("পরামর্শ", "Suggestions")
         case .explorer: return L("জায়গা কোথায় গেল", "Where's my space")
         case .bigFiles: return L("বড় ফাইল", "Big files")
+        case .claude: return L("Claude পরিষ্কার", "Claude cleanup")
         case .uninstall: return "Uninstall"
         case .unused: return L("অপ্রয়োজনীয় Software", "Unused software")
         case .ram: return "RAM"
@@ -26,6 +27,7 @@ enum AppSection: String, Hashable, CaseIterable {
         case .suggestions: return "lightbulb"
         case .explorer: return "folder.badge.questionmark"
         case .bigFiles: return "doc.on.doc"
+        case .claude: return "bubble.left.and.text.bubble.right"
         case .uninstall: return "trash"
         case .unused: return "shippingbox"
         case .ram: return "memorychip"
@@ -36,7 +38,7 @@ enum AppSection: String, Hashable, CaseIterable {
         switch self {
         case .home: return Palette.purple
         case .smart, .suggestions: return Palette.teal
-        case .explorer, .bigFiles: return Palette.coral
+        case .explorer, .bigFiles, .claude: return Palette.coral
         case .uninstall, .unused: return Palette.purple
         case .ram: return Palette.amber
         case .about: return Palette.stone
@@ -75,7 +77,7 @@ struct Sidebar: View {
 
             item(.home)
             SwiftUI.Section(L("পরিষ্কার", "Clean")) {
-                item(.smart); item(.suggestions); item(.explorer); item(.bigFiles)
+                item(.smart); item(.suggestions); item(.explorer); item(.bigFiles); item(.claude)
             }
             SwiftUI.Section("Apps") {
                 item(.uninstall); item(.unused)

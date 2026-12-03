@@ -257,6 +257,7 @@ struct RootView: View {
     @StateObject private var cleanup = CleanupModel()
     @StateObject private var bloat = BloatModel()
     @StateObject private var ram = RamModel()
+    @StateObject private var claude = ClaudeCleanModel()
     @ObservedObject private var lang = Lang.shared
     @StateObject private var nav = Nav()
     @StateObject private var dropping = Flag()
@@ -311,6 +312,7 @@ struct RootView: View {
         case .suggestions: CleanupView(m: cleanup, store: store, only: .suggestions)
         case .explorer: CleanupView(m: cleanup, store: store, only: .explorer)
         case .bigFiles: CleanupView(m: cleanup, store: store, only: .bigFiles)
+        case .claude: ClaudeCleanView(m: claude)
         case .uninstall: ContentView(store: store)
         case .unused: BloatView(m: bloat, store: store)
         case .ram: RamView(m: ram)
