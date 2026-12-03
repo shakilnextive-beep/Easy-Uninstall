@@ -19,7 +19,7 @@ namespace EasyUninstall
         public HomePage()
         {
             var appsTile = new Border { Background = Theme.Tile, CornerRadius = new CornerRadius(18), BorderBrush = Theme.Line, BorderThickness = new Thickness(1),
-                Padding = new Thickness(16), Height = 430, Margin = new Thickness(0, Gap, 0, 0), Child = apps.Root };
+                Padding = new Thickness(16), MinHeight = 300, Margin = new Thickness(0, Gap, 0, 0), Child = apps.Root };
             tiles.Height = 340;
             var stack = UI.V(header, tiles, appsTile);
             stack.Margin = new Thickness(24, 20, 24, 24);

@@ -11,7 +11,7 @@ using System.Windows.Threading;
 
 namespace EasyUninstall
 {
-    enum Section { Home, Smart, Suggestions, Explorer, BigFiles, Uninstall, Unused, Ram, About }
+    enum Section { Home, Smart, Suggestions, Explorer, BigFiles, Claude, Uninstall, Unused, Ram, About }
 
     abstract class Page
     {
@@ -29,7 +29,16 @@ namespace EasyUninstall
         public HashSet<string> Picked = new HashSet<string>();
         public bool Grid = Settings.Get("AppsGrid", true);
 
-        public List<InstalledApp> Filtered { get { return Apps.Where(a => Kinds.Matches(Query, a.Name, a.Publisher)).ToList(); } }
+        public AppFilter Filter = AppFilter.All;
+
+        public List<InstalledApp> Filtered
+        {
+            get
+            {
+                var list = Filter == AppFilter.Duplicates ? AppFilters.Duplicates(Apps) : Filter == AppFilter.Recent ? AppFilters.Recent(Apps) : Apps;
+                return list.Where(a => Kinds.Matches(Query, a.Name, a.Publisher)).ToList();
+            }
+        }
 
         public void Reload()
         {
@@ -164,6 +173,7 @@ namespace EasyUninstall
                 case Section.Suggestions: return L.T("পরামর্শ", "Suggestions");
                 case Section.Explorer: return L.T("জায়গা কোথায় গেল", "Where's my space");
                 case Section.BigFiles: return L.T("বড় ফাইল", "Big files");
+                case Section.Claude: return L.T("Claude পরিষ্কার", "Claude cleanup");
                 case Section.Uninstall: return "Uninstall";
                 case Section.Unused: return L.T("অপ্রয়োজনীয় Software", "Unused software");
                 case Section.Ram: return "RAM";
@@ -175,7 +185,7 @@ namespace EasyUninstall
             switch (s)
             {
                 case Section.Home: return Glyph.Home; case Section.Smart: return Glyph.Broom; case Section.Suggestions: return Glyph.Bulb;
-                case Section.Explorer: return Glyph.Folder; case Section.BigFiles: return Glyph.Copy; case Section.Uninstall: return Glyph.Trash;
+                case Section.Explorer: return Glyph.Folder; case Section.BigFiles: return Glyph.Copy; case Section.Claude: return Glyph.Chat; case Section.Uninstall: return Glyph.Trash;
                 case Section.Unused: return Glyph.Box; case Section.Ram: return Glyph.Chip; default: return Glyph.Info;
             }
         }
@@ -184,7 +194,7 @@ namespace EasyUninstall
             switch (s)
             {
                 case Section.Smart: case Section.Suggestions: return Theme.Teal;
-                case Section.Explorer: case Section.BigFiles: return Theme.Coral;
+                case Section.Explorer: case Section.BigFiles: case Section.Claude: return Theme.Coral;
                 case Section.Ram: return Theme.Amber;
                 case Section.About: return Theme.Stone;
                 default: return Theme.Purple;
@@ -202,6 +212,7 @@ namespace EasyUninstall
                 case Section.Suggestions: page = new SuggestPage(); break;
                 case Section.Explorer: page = new ExplorerPage(); break;
                 case Section.BigFiles: page = new BigFilesPage(); break;
+                case Section.Claude: page = new ClaudePage(); break;
                 case Section.Uninstall: page = new UninstallPage(); break;
                 case Section.Unused: page = new BloatPage(); break;
                 case Section.Ram: page = new RamPage(); break;
@@ -236,7 +247,7 @@ namespace EasyUninstall
             };
             Action<string> head = t => top.Children.Add(UI.Text(t, 11.5, Theme.Sub, true, false).M(8, 14, 0, 4));
             item(Section.Home);
-            head(L.T("পরিষ্কার", "Clean")); item(Section.Smart); item(Section.Suggestions); item(Section.Explorer); item(Section.BigFiles);
+            head(L.T("পরিষ্কার", "Clean")); item(Section.Smart); item(Section.Suggestions); item(Section.Explorer); item(Section.BigFiles); item(Section.Claude);
             head("Apps"); item(Section.Uninstall); item(Section.Unused);
             head(L.T("সিস্টেম", "System")); item(Section.Ram);
             head(L.T("অন্যান্য", "More")); item(Section.About);
