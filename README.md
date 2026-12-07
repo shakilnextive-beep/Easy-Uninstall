@@ -143,8 +143,8 @@ How it differs from the Mac app:
 - **Home page** shows your PC's maker, model, processor and Windows version instead of a picture of the Mac.
 - **Smart Clean** covers app and browser caches, old Temp files, crash dumps, developer caches, installers in Downloads and the Recycle Bin.
 - **Runs in background** lists startup items and uses the same on/off switch as Task Manager.
-- Microsoft Store apps are not listed yet; the app points you to Windows Settings for those.
-- Dry runs from a terminal, nothing is deleted: `"Easy Uninstall.exe" --smart | more` (also `--apps`, `--scan "name"`, `--drop "path"`, `--suggest`, `--big`, `--bloat`, `--ram`).
+- **Store and Windows apps** (under Unused software) lists the apps Windows installs by itself — Xbox, Clipchamp, Solitaire, Teams and so on — and the ones you added from the Microsoft Store, each marked safe or careful. Tick several and remove them together; anything removed can be installed again from the Store. The Store itself, codecs and system components are never listed.
+- Dry runs from a terminal, nothing is deleted: `"Easy Uninstall.exe" --smart | more` (also `--apps`, `--scan "name"`, `--drop "path"`, `--store`, `--suggest`, `--big`, `--bloat`, `--ram`).
 
 ### Publishing a new version
 

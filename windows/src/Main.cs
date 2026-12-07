@@ -53,6 +53,7 @@ namespace EasyUninstall
         public static CleanupModel Cleanup = new CleanupModel();
         public static BloatModel Bloat = new BloatModel();
         public static RamModel Ram = new RamModel();
+        public static StoreModel StoreApps = new StoreModel();
         public static MainWindow Window;
         static bool pending;
 
@@ -119,7 +120,7 @@ namespace EasyUninstall
                 // notes are written in the old language: scan again
                 App.Cleanup.Suggestions.Clear(); App.Cleanup.SuggestScanned = false;
                 if (App.Cleanup.Smart.State == SmartModel.Stage.Ready) App.Cleanup.Smart.Scan();
-                App.Bloat.ItemsLoaded = false; App.Ram.Loaded = false;
+                App.Bloat.ItemsLoaded = false; App.Ram.Loaded = false; App.StoreApps.Loaded = false;
                 Navigate(section);
             };
             Loaded += (s, e) => { App.Store.Reload(); Updater.Check(true); };
@@ -327,6 +328,7 @@ namespace EasyUninstall
                 if (args[1].ToLowerInvariant() == "smart") App.Cleanup.Smart.Scan();
                 if (args[1].ToLowerInvariant() == "bigfiles") App.Cleanup.ScanBigFiles();
                 if (args[1].ToLowerInvariant() == "unused1") { App.Bloat.Tab = 1; args[1] = "Unused"; }
+                if (args[1].ToLowerInvariant() == "unused2") { App.Bloat.Tab = 2; args[1] = "Unused"; }
                 w.Shot(args[1], args[2], args.Length >= 5 ? int.Parse(args[4]) : 12, args.Length >= 6 ? args[5] : null);
             }
             app.Run(w);
@@ -350,6 +352,9 @@ namespace EasyUninstall
                         var hit = Drop.Resolve(p, installed);
                         o.WriteLine(p + "  ->  " + (hit == null ? "(not an installed program)" : hit.Name + (hit.IsProtected ? "  [blocked]" : "")));
                     }
+                    break;
+                case "--store":     // Store apps and what the app thinks of each
+                    foreach (var x in StoreApps.Scan()) o.WriteLine((x.Safe ? "[safe]    " : "[careful] ") + (x.YoursFromStore ? "(yours) " : "") + x.Title + "  <" + x.Id + ">  logo:" + (x.LogoPath == null ? "none" : "ok") + "\r\n            " + x.Note);
                     break;
                 case "--device": o.WriteLine(DeviceInfo.Name + " | " + DeviceInfo.Chip + " | " + DeviceInfo.Os + " | " + (DeviceInfo.IsLaptop ? "laptop" : "desktop")); break;
                 case "--scan":      // --scan "App Name": what Full Uninstall would look for

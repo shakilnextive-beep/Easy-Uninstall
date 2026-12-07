@@ -30,13 +30,14 @@ namespace EasyUninstall
             var m = App.Bloat;
             if (!m.UsageLoaded && !m.LoadingUsage) m.LoadUsage();
             if (!m.ItemsLoaded && !m.LoadingItems) m.LoadItems();
+            if (m.Tab == 2 && !App.StoreApps.Loaded) App.StoreApps.Load();
         }
 
         public override void Refresh()
         {
             var m = App.Bloat;
-            tabs.Content = UI.Segmented(new[] { L.T("ব্যবহার হয় না এমন app", "Unused apps"), L.T("Background এ চলে", "Runs in background"), L.T("Windows built-in", "Windows built-in") }, m.Tab, i => { m.Tab = i; Refresh(); });
-            filter.Root.Visibility = m.Tab == 2 || (m.Tab == 0 && m.LoadingUsage) || (m.Tab == 1 && m.LoadingItems) ? Visibility.Collapsed : Visibility.Visible;
+            tabs.Content = UI.Segmented(new[] { L.T("ব্যবহার হয় না এমন app", "Unused apps"), L.T("Background এ চলে", "Runs in background"), L.T("Store ও Windows এর app", "Store and Windows apps") }, m.Tab, i => { m.Tab = i; Refresh(); });
+            filter.Root.Visibility = (m.Tab == 2 && (!App.StoreApps.Loaded || App.StoreApps.Removing)) || (m.Tab == 0 && m.LoadingUsage) || (m.Tab == 1 && m.LoadingItems) ? Visibility.Collapsed : Visibility.Visible;
             if (m.Tab == 0) Unused(m); else if (m.Tab == 1) Background(m); else BuiltIn();
         }
 
@@ -115,16 +116,65 @@ namespace EasyUninstall
             body.Content = UI.Rows(view, head, UI.RiskLegend().M(0, 8, 0, 6), view);
         }
 
+        /// Microsoft Store apps: the ones Windows installs by itself and the ones added from the Store.
         void BuiltIn()
         {
-            var card = UI.Card(UI.V(
-                UI.H(UI.Icon(Glyph.Lock, 16, Theme.B(Theme.Blue)), UI.Text(L.T("Windows এর সাথে আসা app গুলো", "Apps that come with Windows"), 15, null, true).M(8, 0, 0, 0)),
-                UI.Text(L.T("Xbox, Clipchamp, Solitaire, News, Weather এর মতো Store app গুলো এই app এর তালিকায় আসে না — ওগুলো Windows এর Settings → Apps → Installed apps থেকে এক click এ uninstall করা যায়।\n\nEdge, Microsoft Store, Photos, Windows Security এর মতো কিছু app Windows এর নিজের অংশ। এগুলো মুছা যায় না, বা জোর করে মুছলে পরের Windows update এ আবার ফিরে আসে — আর জায়গাও তেমন খালি হয় না।\n\nভালো খবর: এগুলো না খুললে প্রায় কোন RAM বা battery খরচ করে না। না চাইলে শুধু Start menu থেকে unpin করে দিন (icon এ right-click → Unpin from Start)।",
-                    "Store apps like Xbox, Clipchamp, Solitaire, News and Weather don't appear in this app's list — you can uninstall them in one click from Windows Settings → Apps → Installed apps.\n\nSome apps, like Edge, Microsoft Store, Photos and Windows Security, are part of Windows itself. They can't be removed, or if you force it they come back with the next Windows update — and it frees very little space.\n\nGood news: unopened, they use almost no RAM or battery. If you don't want to see them, just unpin them from the Start menu (right-click the icon → Unpin from Start)."), 13, Theme.Sub).M(0, 10, 0, 12),
-                UI.Button(L.T("Installed apps খুলুন", "Open Installed apps"), () => Shell.Open("ms-settings:appsfeatures"), Theme.Blue, Glyph.Open)), Theme.A(Theme.Blue, 0.09), 12, 16);
-            ((Button)((StackPanel)card.Child).Children[2]).HorizontalAlignment = HorizontalAlignment.Left;
-            card.VerticalAlignment = VerticalAlignment.Top;
-            body.Content = card;
+            var m = App.StoreApps;
+            if (!m.Loaded && !m.Loading) m.Load();
+            if (m.Removing) { body.Content = UI.Busy(L.T("মুছে ফেলা হচ্ছে… (প্রতিটা app এ কয়েক সেকেন্ড লাগে)", "Removing… (a few seconds per app)")); return; }
+            if (!m.Loaded) { body.Content = UI.Busy(L.T("Store app খোঁজা হচ্ছে…", "Looking for Store apps…")); return; }
+
+            var all = m.Apps.Where(a => Kinds.Matches(filter.Query, a.Title, a.Id, a.Note)).ToList();
+            filter.SetCounts(all.Count(a => a.Safe), all.Count(a => !a.Safe));
+            var shown = all.Where(a => filter.Allows(a.Safe)).ToList();
+            var picked = m.Apps.Where(a => m.Picked.Contains(a.FullName)).ToList();
+
+            var head = UI.Dock(UI.Text(L.T("Windows নিজে থেকে যে app গুলো বসায় আর আপনি Microsoft Store থেকে যেগুলো বসিয়েছেন। যেগুলো লাগে না সেগুলোতে click করে বেছে নিন। মুছে ফেলা app পরে Store থেকে আবার নামানো যায়।", "Apps Windows installs by itself, and the ones you added from the Microsoft Store. Click the ones you don't need. Anything removed can be installed again from the Store."), 12, Theme.Sub).M(0, 0, 10, 0),
+                null, new FrameworkElement[] { UI.Button(L.T("সব নিরাপদ গুলো বাছুন", "Pick all safe ones"), () => { foreach (var a in m.Apps.Where(a => a.Safe && !a.YoursFromStore)) m.Picked.Add(a.FullName); Refresh(); }),
+                    UI.IconButton(Glyph.Refresh, () => m.Load(), L.T("আবার দেখুন", "Check again")).M(6, 0, 0, 0) });
+
+            list.Clear();
+            bool yoursHeader = false;
+            foreach (var app in shown)
+            {
+                var a = app; bool on = m.Picked.Contains(a.FullName);
+                if (a.YoursFromStore && !yoursHeader) { yoursHeader = true; list.Add(UI.Text(L.T("আপনার নিজের বসানো Store app", "Store apps you installed yourself"), 12, Theme.Sub, true).M(10, 14, 0, 4)); }
+                var tint = a.Safe ? Theme.Safe : Theme.Risk;
+                FrameworkElement mark = on
+                    ? new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Theme.B(Theme.Coral), Child = UI.Icon(Glyph.Check, 10, Theme.White) }
+                    : new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), BorderBrush = Theme.Faint, BorderThickness = new Thickness(1.5) };
+                var plate = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(8), Background = Theme.B("#4A5578"),
+                    Child = a.Logo != null ? (UIElement)new Image { Source = a.Logo, Width = 24, Height = 24 } : UI.Icon(Glyph.Apps, 16, Theme.White) };
+                var row = UI.Dock(UI.V(UI.Text(a.Title, 14, null, true, false), UI.Text(a.Note, 12, tint)).M(12, 0, 10, 0),
+                    new FrameworkElement[] { mark.M(0, 0, 10, 0), UI.Dot(tint).M(0, 0, 10, 0), plate },
+                    new FrameworkElement[] { UI.Text(a.Size >= 0 ? FS.Pretty(a.Size) : "", 13, null, true, false) });
+                var b = UI.Clickable(row, () => { if (!m.Picked.Remove(a.FullName)) m.Picked.Add(a.FullName); Refresh(); }, on ? Theme.A(Theme.Coral, 0.16) : Theme.Clear, 8, 0);
+                b.Padding = new Thickness(10, 7, 10, 7); b.Margin = new Thickness(0, 1, 0, 1); b.ToolTip = a.Id;
+                list.Add(b);
+            }
+            if (list.Count == 0) list.Add(UI.Center(UI.Text(m.Apps.Count == 0 ? L.T("কোন Store app পাওয়া যায়নি", "No Store apps found") : L.T("এই filter এ কিছু পাওয়া যায়নি", "Nothing matches this filter"), 13, Theme.Sub)).M(0, 30, 0, 0));
+
+            FrameworkElement left = picked.Count == 0
+                ? (FrameworkElement)UI.Text(L.T("Microsoft Store, codec আর Windows এর ভিতরের দরকারি অংশ এই তালিকায় দেখানো হয় না।", "Essential parts like the Store, codecs and system components are not listed."), 12, Theme.Sub, false, false)
+                : UI.H(UI.Text(L.T(picked.Count + " টি বাছাই · " + FS.Pretty(picked.Sum(a => Math.Max(0, a.Size))), picked.Count + " picked · " + FS.Pretty(picked.Sum(a => Math.Max(0, a.Size)))), 13, null, true, false),
+                    UI.Link(L.T("বাছাই মুছুন", "Clear"), () => { m.Picked.Clear(); Refresh(); }).M(8, 0, 0, 0));
+            var go = UI.Button(picked.Count == 0 ? L.T("মুছে ফেলুন", "Remove") : L.T("মুছে ফেলুন (" + picked.Count + ")", "Remove (" + picked.Count + ")"), () =>
+            {
+                var risky = picked.Where(a => !a.Safe).ToList();
+                string text = string.Join(", ", picked.Select(a => a.Title))
+                    + (risky.Count > 0 ? L.T("\n\nসাবধান — এগুলো লাল চিহ্নিত: ", "\n\nCareful — these are marked red: ") + string.Join(", ", risky.Select(a => a.Title)) : "")
+                    + L.T("\n\nশুধু আপনার user account থেকে মুছবে। পরে Microsoft Store থেকে আবার নামানো যায়, তবে app এর ভিতরের data (যেমন Sticky Notes এর নোট) ফেরত নাও আসতে পারে।", "\n\nRemoved for your user account only. You can install them again from the Microsoft Store, but data inside an app (like Sticky Notes) may not come back.");
+                if (!Dialogs.Confirm(L.T(picked.Count + " টি app মুছবেন?", "Remove " + picked.Count + " apps?"), text, L.T("মুছে ফেলুন", "Remove"), true)) return;
+                m.Remove(picked, failed =>
+                {
+                    if (failed.Count == 0) Dialogs.Info(L.T("মুছে ফেলা হয়েছে", "Removed"), L.T(picked.Count + " টি app মুছে ফেলা হয়েছে। Windows বাকি জায়গা কিছুক্ষণ পর নিজে ছেড়ে দেয়।", picked.Count + " apps were removed. Windows frees the rest of the space a little later by itself."));
+                    else Dialogs.Info(L.T("কিছু app মুছা যায়নি", "Some apps couldn't be removed"), L.T("এগুলো Windows মুছতে দেয়নি (হয়তো চালু আছে বা Windows এর অংশ):\n", "Windows wouldn't remove these (they may be running or part of Windows):\n") + string.Join(", ", failed.Select(a => a.Title)));
+                });
+            }, Theme.Coral, Glyph.Trash);
+            go.IsEnabled = picked.Count > 0;
+
+            var view = list.Take();
+            body.Content = UI.Rows(view, head, UI.RiskLegend().M(0, 8, 0, 6), view, UI.Dock(new Border(), new[] { left }, new FrameworkElement[] { go }).M(0, 8, 0, 0));
         }
     }
 
