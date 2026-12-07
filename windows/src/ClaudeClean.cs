@@ -38,7 +38,22 @@ namespace EasyUninstall
                 string b = Path.Combine(p, "LocalCache", "Roaming", "Claude");
                 if (Directory.Exists(b)) list.Add(b);
             }
+            // Windows can show the Store package's folder under %APPDATA%\Claude as well: the same folder
+            // through two paths. Keep one, or every cache is listed (and counted) twice.
+            if (list.Count > 1 && list.Skip(1).Any(b => SameFolder(list[0], b))) list.RemoveAt(0);
             return list;
+        }
+
+        static bool SameFolder(string a, string b)
+        {
+            try
+            {
+                if (Directory.GetCreationTimeUtc(a) != Directory.GetCreationTimeUtc(b)) return false;
+                var x = Directory.GetFileSystemEntries(a).Select(Path.GetFileName).OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
+                var y = Directory.GetFileSystemEntries(b).Select(Path.GetFileName).OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
+                return x.SequenceEqual(y, StringComparer.OrdinalIgnoreCase);
+            }
+            catch { return false; }
         }
 
         public static bool ClaudeRunning

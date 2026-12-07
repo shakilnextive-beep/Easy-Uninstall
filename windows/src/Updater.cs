@@ -46,6 +46,8 @@ namespace EasyUninstall
             State = UpdateState.Checking; App.Invalidate();
             Bg.Run(() =>
             {
+                // 1. GitHub's API: gives the release notes too, but allows only 60 requests an hour per
+                //    internet address — and many people share one address behind their provider.
                 try
                 {
                     string json;
@@ -57,7 +59,29 @@ namespace EasyUninstall
                     if (assets != null)
                         foreach (Dictionary<string, object> a in assets)
                             if ((a["name"] as string ?? "").ToLowerInvariant().Contains("win")) { zip = a["browser_download_url"] as string; break; }
-                    return new[] { tag, o.ContainsKey("body") ? o["body"] as string ?? "" : "", zip };
+                    if (tag != "") return new[] { tag, o.ContainsKey("body") ? o["body"] as string ?? "" : "", zip };
+                }
+                catch { }
+                // 2. No API: the "latest release" page redirects to the newest tag, and the download has a fixed name.
+                try
+                {
+                    ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                    var req = (HttpWebRequest)WebRequest.Create(AppInfo.ReleasesUrl);
+                    req.Method = "HEAD"; req.AllowAutoRedirect = false; req.UserAgent = "EasyUninstall"; req.Timeout = 15000;
+                    string where;
+                    using (var resp = (HttpWebResponse)req.GetResponse()) where = resp.Headers["Location"] ?? "";
+                    int at = where.IndexOf("/tag/", StringComparison.OrdinalIgnoreCase);
+                    if (at < 0) return null;
+                    string rawTag = Uri.UnescapeDataString(where.Substring(at + 5)).Trim('/');
+                    string zip = AppInfo.RepoUrl + "/releases/download/" + rawTag + "/Easy-Uninstall-windows.zip";
+                    try
+                    {
+                        var head = (HttpWebRequest)WebRequest.Create(zip);
+                        head.Method = "HEAD"; head.UserAgent = "EasyUninstall"; head.Timeout = 15000;
+                        using (var r2 = (HttpWebResponse)head.GetResponse()) { if (r2.StatusCode != HttpStatusCode.OK) zip = null; }
+                    }
+                    catch { zip = null; }   // this release has no Windows download
+                    return new[] { rawTag.Trim('v', 'V'), "", zip };
                 }
                 catch { return null; }
             }, r =>
