@@ -25,6 +25,16 @@ namespace EasyUninstall
         {
             try { using (var k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue(name, value ? 1 : 0, RegistryValueKind.DWord); } catch { }
         }
+        public static bool GetDate(string name, out DateTime value)
+        {
+            value = DateTime.MinValue;
+            try { using (var k = Registry.CurrentUser.OpenSubKey(Key)) { long t; if (k != null && long.TryParse(Convert.ToString(k.GetValue(name)), out t)) { value = new DateTime(t); return true; } } } catch { }
+            return false;
+        }
+        public static void SetDate(string name, DateTime value)
+        {
+            try { using (var k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue(name, value.Ticks.ToString(), RegistryValueKind.String); } catch { }
+        }
     }
 
     /// What this PC is: maker and model, processor, Windows version.
@@ -148,7 +158,8 @@ namespace EasyUninstall
     {
         public readonly FrameworkElement Root;
         readonly bool home;                 // on the home page a click opens the Uninstall page
-        readonly ContentControl title = Views.Holder(), view = Views.Holder(), body = Views.Holder(), footer = Views.Holder();
+        readonly ContentControl title = Views.Holder(), view = Views.Holder(), body = Views.Holder(), footer = Views.Holder(), filters = Views.Holder();
+        List<InstalledApp> dups = new List<InstalledApp>();
         readonly ScrollViewer scroll;
         readonly Border search;
         string shown;
@@ -163,8 +174,9 @@ namespace EasyUninstall
             var head = UI.Dock(new Border(), new FrameworkElement[] { title },
                 new FrameworkElement[] { search, view, home ? null : UI.IconButton(Glyph.Refresh, () => App.Store.Reload(), L.T("আবার খুঁজুন", "Search again")).M(6, 0, 0, 0) });
             view.Margin = new Thickness(8, 0, 0, 0);
+            filters.Margin = new Thickness(0, 10, 0, 0);
             body.Margin = new Thickness(0, 10, 0, 10);
-            Root = UI.Rows(body, head, body, footer);
+            Root = UI.Rows(body, head, filters, body, footer);
         }
 
         static FrameworkElement PickMark(bool on, bool locked)
@@ -182,13 +194,26 @@ namespace EasyUninstall
             Refresh();
         }
 
+        /// Small label in the Duplicate / Recently installed views.
+        FrameworkElement Tag(InstalledApp a)
+        {
+            var f = App.Store.Filter;
+            if (f == AppFilter.Duplicates)
+                return AppFilters.IsNewest(a, dups) ? UI.Badge(L.T("নতুন version", "Newest"), Theme.Teal) : UI.Badge(L.T("পুরনো version", "Older version"), Theme.Amber);
+            if (f == AppFilter.Recent && a.Installed.HasValue)
+                return UI.Badge(a.Installed.Value.ToString("d MMM yyyy"), Theme.Purple);
+            return null;
+        }
+
         FrameworkElement Cell(InstalledApp a, bool on)
         {
             var name = UI.Text(a.Name, 12, null, false, true); name.TextAlignment = TextAlignment.Center; name.Height = 32; name.TextTrimming = TextTrimming.CharacterEllipsis; name.VerticalAlignment = VerticalAlignment.Top;
             var size = UI.Text(a.Size >= 0 ? FS.Pretty(a.Size) : " ", 11, Theme.Sub, false, false); size.TextAlignment = TextAlignment.Center;
             var icon = UI.FileIcon(a.IconPath, 44); icon.HorizontalAlignment = HorizontalAlignment.Center;
             var g = new Grid();
-            g.Children.Add(UI.V(icon, name.M(0, 6, 0, 2), size));
+            var tag = Tag(a);
+            if (tag != null) tag.HorizontalAlignment = HorizontalAlignment.Center;
+            g.Children.Add(UI.V(icon, name.M(0, 6, 0, 2), size, tag == null ? null : tag.M(0, 4, 0, 0)));
             var mark = PickMark(on, a.IsProtected); mark.HorizontalAlignment = HorizontalAlignment.Right; mark.VerticalAlignment = VerticalAlignment.Top;
             g.Children.Add(mark);
             var b = UI.Clickable(g, () => { if (!a.IsProtected) Tap(a); }, on ? Theme.A(Theme.Coral, 0.16) : Theme.Tile, 12, 8);
@@ -204,7 +229,7 @@ namespace EasyUninstall
             string sub = string.Join("  ·  ", new[] { a.Publisher, a.Version == "" ? "" : "Version " + a.Version }.Where(x => x != ""));
             var row = UI.Dock(UI.V(UI.Text(a.Name, 13, null, false, false), sub == "" ? null : UI.Text(sub, 11, Theme.Sub, false, false)).M(10, 0, 10, 0),
                 new FrameworkElement[] { PickMark(on, a.IsProtected).M(0, 0, 10, 0), UI.FileIcon(a.IconPath, 28) },
-                new FrameworkElement[] { a.IsProtected ? UI.Badge("System", Theme.Gray).M(0, 0, 10, 0) : null, UI.Text(a.Size >= 0 ? FS.Pretty(a.Size) : "", 12, Theme.Sub, false, false) });
+                new FrameworkElement[] { a.IsProtected ? UI.Badge("System", Theme.Gray).M(0, 0, 10, 0) : null, Tag(a) == null ? null : Tag(a).M(0, 0, 10, 0), UI.Text(a.Size >= 0 ? FS.Pretty(a.Size) : "", 12, Theme.Sub, false, false) });
             var b = UI.Clickable(row, () => { if (!a.IsProtected) Tap(a); }, on ? Theme.A(Theme.Coral, 0.16) : Theme.Clear, 8, 0);
             b.Padding = new Thickness(8, 5, 10, 5); b.Margin = new Thickness(0, 1, 0, 1);
             if (a.IsProtected) { b.Opacity = 0.5; b.Cursor = System.Windows.Input.Cursors.Arrow; }
@@ -217,21 +242,43 @@ namespace EasyUninstall
             var list = s.Filtered;
             var picked = s.Apps.Where(a => s.Picked.Contains(a.Id)).ToList();
             // redraw only when something this panel shows has changed (the home page refreshes every few seconds for RAM)
-            string sig = s.Apps.GetHashCode() + "|" + s.Loading + "|" + s.Query + "|" + s.Grid + "|" + L.English + "|" + string.Join(",", picked.Select(a => a.Id)) + "|" + s.Apps.Sum(a => a.Size);
+            string sig = s.Apps.GetHashCode() + "|" + s.Loading + "|" + s.Query + "|" + s.Filter + "|" + s.Grid + "|" + L.English + "|" + string.Join(",", picked.Select(a => a.Id)) + "|" + s.Apps.Sum(a => a.Size);
             if (sig == shown) return;
             shown = sig;
 
             title.Content = UI.H(UI.Icon(Glyph.Trash, 14), UI.Text(L.T("Uninstall — " + s.Apps.Count + " টি app", "Uninstall — " + s.Apps.Count + " apps"), 13, Theme.Sub, true, false).M(7, 0, 0, 0));
             view.Content = UI.Segmented(new[] { "Grid", "List" }, s.Grid ? 0 : 1, i => { s.Grid = i == 0; Settings.Set("AppsGrid", s.Grid); Refresh(); });
 
+            dups = AppFilters.Duplicates(s.Apps);
+            int recent = AppFilters.Recent(s.Apps).Count;
+            var seg = UI.Segmented(new[] {
+                    L.T("সব (" + s.Apps.Count + ")", "All (" + s.Apps.Count + ")"),
+                    L.T("Duplicate (" + dups.Count + ")", "Duplicate (" + dups.Count + ")"),
+                    L.T("নতুন install (" + recent + ")", "Recently installed (" + recent + ")") },
+                (int)s.Filter, i => { s.Filter = (AppFilter)i; Refresh(); });
+            FrameworkElement note = null;
+            if (s.Filter == AppFilter.Duplicates)
+                note = UI.Text(L.T("একই software এর একাধিক version install করা আছে। পুরনোটা দরকার না হলে মুছে জায়গা খালি করুন।",
+                                   "The same software is installed more than once. Remove the older one if you don't need it."), 12, Theme.Sub).M(0, 6, 0, 0);
+            else if (s.Filter == AppFilter.Recent)
+                note = UI.Text(L.T("গত " + AppFilters.RecentDays + " দিনে install করা software।", "Software installed in the last " + AppFilters.RecentDays + " days."), 12, Theme.Sub).M(0, 6, 0, 0);
+            filters.Content = UI.V(seg, note);
+
             if (s.Loading && s.Apps.Count == 0) body.Content = UI.Busy(L.T("Apps খোঁজা হচ্ছে…", "Looking for apps…"));
-            else if (list.Count == 0) body.Content = UI.Center(UI.Text(L.T("কোন app পাওয়া যায়নি", "No apps found"), 13, Theme.Sub));
+            else if (list.Count == 0)
+            {
+                string empty = s.Query != "" ? L.T("কোন app পাওয়া যায়নি", "No apps found")
+                    : s.Filter == AppFilter.Duplicates ? L.T("কোনো software দুইবার install করা নেই 👍", "No software is installed twice 👍")
+                    : s.Filter == AppFilter.Recent ? L.T("গত " + AppFilters.RecentDays + " দিনে নতুন কিছু install হয়নি", "Nothing installed in the last " + AppFilters.RecentDays + " days")
+                    : L.T("কোন app পাওয়া যায়নি", "No apps found");
+                body.Content = UI.Center(UI.Text(empty, 13, Theme.Sub)).M(0, 30, 0, 30);
+            }
             else
             {
                 Panel p = s.Grid ? (Panel)new WrapPanel() : new StackPanel();
                 foreach (var a in list) p.Children.Add(s.Grid ? Cell(a, s.Picked.Contains(a.Id)) : Line(a, s.Picked.Contains(a.Id)));
-                scroll.Content = p;
-                if (body.Content != scroll) body.Content = scroll;
+                if (home) { scroll.Content = null; body.Content = p; }   // the whole home page scrolls, not just the list
+                else { scroll.Content = p; if (body.Content != scroll) body.Content = scroll; }
             }
 
             FrameworkElement left;
