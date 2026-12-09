@@ -27,9 +27,16 @@ enum SmartScanner {
             let bid = (app.bundleIdentifier ?? "").lowercased()
             let name = (app.localizedName ?? "").lowercased()
             if !bid.isEmpty && (f == bid || bid.hasPrefix(f + ".") || f.hasPrefix(bid + ".")) { return app.localizedName ?? bid }
-            if name.count >= 4 && f.count >= 4 && (f.contains(name) || name.contains(f)) { return app.localizedName }
+            // by name only for apps with a window: background helpers (e.g. "Adobe Content Synchronizer Finder Extension")
+            // run all the time and would block a whole vendor folder forever
+            if app.activationPolicy == .regular && name.count >= 4 && f.count >= 4 && (f.contains(name) || name.contains(f)) { return app.localizedName }
         }
         return nil
+    }
+
+    /// "Adobe After Effects" for ~/Library/Caches/Adobe/After Effects, else the app's name.
+    static func title(_ url: URL, _ name: String) -> String {
+        url.deletingLastPathComponent().lastPathComponent == "Adobe" ? "Adobe " + url.lastPathComponent : displayName(name)
     }
 
     static func displayName(_ folder: String) -> String {
@@ -49,21 +56,29 @@ enum SmartScanner {
         let caches = p("Library/Caches")
         var small: [URL] = []; var smallSize: Int64 = 0
         let skipNames: Set<String> = ["CloudKit", "FamilyCircle", "GeoServices", "Metadata", "SentryCrash"]
-        for d in (try? FS.fm.contentsOfDirectory(at: caches, includingPropertiesForKeys: nil, options: [])) ?? [] {
-            let n = d.lastPathComponent
+        // Vendor folders hold caches of several apps: look at each app's folder on its own
+        var folders = (try? FS.fm.contentsOfDirectory(at: caches, includingPropertiesForKeys: nil, options: [])) ?? []
+        let adobeFonts: Set<String> = ["typequest", "TypeSupport", "Fonts"]   // Adobe Fonts sync — keep
+        if let i = folders.firstIndex(where: { $0.lastPathComponent == "Adobe" }) {
+            let adobe = folders.remove(at: i)
+            for sub in (try? FS.fm.contentsOfDirectory(at: adobe, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+            where !adobeFonts.contains(sub.lastPathComponent) { folders.append(sub) }
+        }
+        for d in folders {
+            let n = d.lastPathComponent == "PProHeadless" ? "Premiere Pro" : d.lastPathComponent
             if n.hasPrefix("com.apple.") || n.hasPrefix(".") || skipNames.contains(n) { continue }
             let s = FS.size(of: d)
             if s < 1_000_000 { continue }
             if let owner = runningOwner(n, running) {
                 if s >= 20_000_000 {
-                    out.append(SmartItem(title: "\(displayName(n)) cache", note: L("App ফিরে আসলে আবার বানিয়ে নেবে।", "Rebuilt when the app comes back."), icon: "shippingbox",
+                    out.append(SmartItem(title: "\(title(d, n)) cache", note: L("App ফিরে আসলে আবার বানিয়ে নেবে।", "Rebuilt when the app comes back."), icon: "shippingbox",
                                          urls: [d], mode: .contents, size: s, on: false,
                                          skipReason: L("\(owner) এখন চালু আছে — বন্ধ করে আবার পরীক্ষা করলে এটাও মুছা যাবে।", "\(owner) is running now — quit it and check again to clean this too.")))
                 }
                 continue
             }
             if s < 20_000_000 { small.append(d); smallSize += s; continue }
-            out.append(SmartItem(title: "\(displayName(n)) cache", note: L("অস্থায়ী ফাইল — app দরকার হলে আবার বানিয়ে নেবে।", "Temporary files — the app rebuilds them when needed."),
+            out.append(SmartItem(title: "\(title(d, n)) cache", note: L("অস্থায়ী ফাইল — app দরকার হলে আবার বানিয়ে নেবে।", "Temporary files — the app rebuilds them when needed."),
                                  icon: "shippingbox", urls: [d], mode: .contents, size: s))
         }
         if !small.isEmpty {
@@ -238,6 +253,10 @@ struct SmartCleanView: View {
                             }
                             Spacer()
                             Text(FS.pretty(it.size)).foregroundStyle(.secondary).monospacedDigit()
+                            if let u = it.urls.first {
+                                Button { NSWorkspace.shared.activateFileViewerSelecting(it.urls.count == 1 ? [u] : it.urls) } label: { Image(systemName: "magnifyingglass") }
+                                    .buttonStyle(.borderless).help(L("Finder এ দেখুন", "Show in Finder"))
+                            }
                         }
                     }
                 }
