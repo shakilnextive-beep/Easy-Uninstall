@@ -41,23 +41,55 @@ final class Updater: ObservableObject {
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(AppInfo.repo)/releases/latest")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("EasyUninstall", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: req) { data, _, err in
-            var next: State = .failed(L("Internet বা GitHub এ সমস্যা", "Couldn't reach GitHub"))
-            var tag = "", body = "", zip: URL?
+        req.timeoutInterval = 15
+        // 1. GitHub's API gives the release notes too, but allows only 60 requests an hour per
+        //    internet address, and many people share one address behind their provider.
+        URLSession.shared.dataTask(with: req) { data, _, _ in
             if let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let t = json["tag_name"] as? String {
-                tag = t.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-                body = json["body"] as? String ?? ""
+                let tag = t.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
                 let assets = json["assets"] as? [[String: Any]] ?? []
-                zip = assets.first { ($0["name"] as? String ?? "").lowercased().contains("mac") }
+                let zip = assets.first { ($0["name"] as? String ?? "").lowercased().contains("mac") }
                     .flatMap { $0["browser_download_url"] as? String }.flatMap(URL.init(string:))
-                next = (Updater.isNewer(tag, than: AppInfo.version) && zip != nil) ? .available : .upToDate
-            }
-            DispatchQueue.main.async {
-                self.latest = tag; self.notes = body; self.zipURL = zip
-                if silent, case .failed = next { self.state = .idle } else { self.state = next }
+                self.finish(tag: tag, notes: json["body"] as? String ?? "", zip: zip, silent: silent)
+            } else {
+                Updater.checkWithoutAPI { tag, zip in
+                    if let tag { self.finish(tag: tag, notes: "", zip: zip, silent: silent) }
+                    else { self.finish(tag: nil, notes: "", zip: nil, silent: silent) }
+                }
             }
         }.resume()
+    }
+
+    /// 2. No API: the "latest release" page redirects to the newest tag, and the download has a fixed name.
+    static func checkWithoutAPI(_ done: @escaping (String?, URL?) -> Void) {
+        var page = URLRequest(url: AppInfo.releasesURL)
+        page.httpMethod = "HEAD"; page.timeoutInterval = 15
+        page.setValue("EasyUninstall", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: page) { _, resp, _ in
+            guard let final = resp?.url?.absoluteString, let r = final.range(of: "/releases/tag/") else { return done(nil, nil) }
+            let rawTag = String(final[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let tag = (rawTag.removingPercentEncoding ?? rawTag).trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            guard !tag.isEmpty, let zip = URL(string: "https://github.com/\(AppInfo.repo)/releases/download/\(rawTag)/Easy-Uninstall-mac.zip")
+            else { return done(nil, nil) }
+            var head = URLRequest(url: zip)
+            head.httpMethod = "HEAD"; head.timeoutInterval = 15
+            head.setValue("EasyUninstall", forHTTPHeaderField: "User-Agent")
+            URLSession.shared.dataTask(with: head) { _, r2, _ in
+                let ok = ((r2 as? HTTPURLResponse)?.statusCode ?? 0) == 200
+                done(tag, ok ? zip : nil)      // no Mac zip in that release: nothing to install
+            }.resume()
+        }.resume()
+    }
+
+    private func finish(tag: String?, notes: String, zip: URL?, silent: Bool) {
+        let next: State
+        if let tag { next = (Updater.isNewer(tag, than: AppInfo.version) && zip != nil) ? .available : .upToDate }
+        else { next = .failed(L("Internet বা GitHub এ সমস্যা", "Couldn't reach GitHub")) }
+        DispatchQueue.main.async {
+            self.latest = tag ?? ""; self.notes = notes; self.zipURL = zip
+            if silent, case .failed = next { self.state = .idle } else { self.state = next }
+        }
     }
 
     /// Downloads the new version, swaps it in place of this app and relaunches.
